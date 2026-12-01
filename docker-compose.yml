@@ -28,6 +28,9 @@ services:
       dockerfile: ingest/Dockerfile
     environment:
       DATABASE_URL: postgres://loopcv:loopcv@postgres:5432/loopcv
+    volumes:
+      # So data/rejected.jsonl shows up on the host.
+      - ./data:/app/data
     depends_on:
       postgres:
         condition: service_healthy

@@ -124,3 +124,46 @@ Do NOT create main.py, server.js or worker.js yet (later steps).
 The shared/ folder is empty: if a COPY of an empty folder would fail, add shared/.gitkeep.
 When done, list the files you changed and stop. Do not commit.
 ```
+
+## Step 3: Ingestion
+
+```
+Step 3: Python ingestion. Do ONLY this step. Read CLAUDE.md first.
+First inspect data/jobs.json briefly (title noise, location formats, dates, url duplicates) so the rules match the real data.
+
+1. shared/rules.json – the single source of title rules, used later by Node too:
+   - noise_patterns: regexes removed from titles, e.g. (m/f/d), (f/m/x), [City], "| Hybrid", "- Remote", "– Remote", "(100% remote)", "- URGENT", "!!!"
+   - remote_patterns: regexes that mark a job as remote (checked BEFORE removing noise)
+   - seniority: map of words to a level, e.g. jr/junior -> junior, mid/mid-level -> mid, sr/senior -> senior, lead -> lead, principal -> principal
+   - default_seniority: "mid"
+   - abbreviations: e.g. eng -> engineer, dev -> developer
+   - cities: map of known city -> country code (the 6 cities in the data)
+
+2. ingest/normalize.py (pure functions, no DB):
+   - normalize_title(raw) -> (normalized_title, seniority, remote_hint):
+     lowercase, detect remote, remove noise, remove punctuation like ".", extract and remove the seniority word,
+     expand abbreviations, collapse spaces. "Sr. Backend Eng (m/f/d) - Remote" -> ("backend engineer", "senior", True)
+   - parse_location(value) -> (city, country, is_remote) or None if invalid.
+     Handles "Berlin, DE", "Athens", "Remote (Lisbon)", dict {city, country, lat, lon}; an int is invalid.
+   - parse_date(value) -> date or None. Only strict YYYY-MM-DD is valid.
+   - canonical_url(url): drop query string and fragment, lowercase host, strip trailing slash.
+
+3. ingest/main.py:
+   - load data/jobs.json
+   - validate: title and company non-empty strings, valid location, valid date, url present.
+     Write rejected records to data/rejected.jsonl with a "reason" field; count rejects per reason.
+   - normalize the valid records
+   - dedup: sort by posted_at, id. First by canonical_url. Then by key
+     company(lowercase) | normalized_title | seniority | city, within DEDUP_WINDOW_DAYS (env, default 3) of the kept record.
+     Keep the earliest record, increase its duplicates_count for each merged one. One pass with a dict, O(n log n) for the sort.
+   - insert all kept rows in ONE transaction with psycopg executemany:
+     INSERT ... ON CONFLICT (canonical_url) DO NOTHING (so running twice is safe).
+   - print a short summary: total, rejected per reason, duplicates merged, inserted.
+   - read DATABASE_URL from env.
+
+4. docker-compose.yml: for the ingest service add volume ./data:/app/data so rejected.jsonl is visible on the host.
+
+5. Append this prompt to AI_LOG.md under "## Step 3: Ingestion".
+
+Keep it simple: standard library + psycopg only. When done, list the files and stop. Do not commit.
+```

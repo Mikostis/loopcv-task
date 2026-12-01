@@ -1,0 +1,40 @@
+{
+  "_comment": "Regexes run on the LOWERCASED title and must work in both Python re and JS RegExp.",
+  "remote_patterns": [
+    "[-–—]\\s*remote\\b",
+    "\\(100% remote\\)"
+  ],
+  "noise_patterns": [
+    "\\([mfdx]/[mfdx]/[mfdx]\\)",
+    "\\[[^\\]]*\\]",
+    "\\|\\s*hybrid\\b",
+    "[-–—]\\s*remote\\b",
+    "\\(100% remote\\)",
+    "[-–—]\\s*urgent\\b",
+    "!+"
+  ],
+  "punctuation_pattern": "[.,;:!?|()\\[\\]]",
+  "seniority": {
+    "jr": "junior",
+    "junior": "junior",
+    "mid": "mid",
+    "mid-level": "mid",
+    "sr": "senior",
+    "senior": "senior",
+    "lead": "lead",
+    "principal": "principal"
+  },
+  "default_seniority": "mid",
+  "abbreviations": {
+    "eng": "engineer",
+    "dev": "developer"
+  },
+  "cities": {
+    "Athens": "GR",
+    "Thessaloniki": "GR",
+    "Berlin": "DE",
+    "Amsterdam": "NL",
+    "Lisbon": "PT",
+    "London": "GB"
+  }
+}
