@@ -337,3 +337,78 @@ So a user with 500 pending never blocks a user with 5.
 
 When done, list the files and stop. Do not commit.
 ```
+
+## Step 8: Tests
+
+```
+Step 8: API tests as a Thunder Client collection. Do ONLY this step. Read CLAUDE.md first.
+
+I exported my existing Thunder Client collection to tests/ (thunder-collection_LoopCV.json or similar).
+Read it to learn the exact Thunder Client format (requests, body, tests). Keep my existing requests.
+
+Create tests/thunder-collection_LoopCV.json (overwrite the export) with these 10 requests IN THIS ORDER,
+reusing my existing requests where they match and adding the missing ones. Base URL http://localhost:3000.
+Each request has tests in Thunder Client format (response code + json query checks):
+
+1. GET /health -> 200, json.status = "ok"
+2. POST /users/u1/preferences {"titles":["Sr. Backend Eng"],"city":"athens","include_remote":true}
+   -> 200, json.titles[0] = "backend engineer", json.city = "Athens"
+3. POST /users/u1/preferences {"titles":[]} -> 400
+4. POST /users/u1/preferences {"titles":["Backend Engineer"],"city":"Paris"} -> 400
+5. GET /users/u1/matches?page=1&limit=5 -> 200, json.page = 1, json.limit = 5
+6. GET /users/u1/matches?limit=1000 -> 400
+7. GET /users/nobody/matches -> 404
+8. POST /users/u1/apply-runs (no body) -> 202
+9. POST /users/u1/apply-runs (no body, again) -> 202, json.enqueued = 0   (idempotency)
+10. GET /nope -> 404
+
+Tests must pass when the collection is run many times in a row (that is why 8 only checks the status).
+Remove any old requests that are not in this list, so the collection is exactly these 10.
+
+Then run the same 10 checks yourself against the running API (curl) and tell me they pass.
+Append this prompt to AI_LOG.md under "## Step 8: Tests". When done, stop. Do not commit.
+```
+
+Follow-up prompt (command-line runner):
+
+```
+Move run-collection.js from the scratchpad into tests/run-collection.js.
+Keep it short and readable (no extra libraries): it reads tests/thunder-collection_LoopCV.json,
+runs the requests in order against BASE_URL (default http://localhost:3000), checks the tests,
+prints one line per request (pass/fail) and exits with code 1 if any check fails.
+Add "test": "node tests/run-collection.js" to package.json scripts.
+Append this prompt to AI_LOG.md under the Step 8 section. Do not commit.
+```
+
+Follow-up prompt (switch to Postman format + newman):
+
+```
+The Thunder Client import failed: "No matching import provider found".
+Thunder Client imports Postman 2.1.0, so switch the tests to that format.
+
+1. Create tests/loopcv.postman_collection.json in Postman Collection v2.1.0 format
+   (info.schema = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"),
+   with a collection variable baseUrl = http://localhost:3000 and the same 10 requests IN THIS ORDER.
+   Each request has a "test" event script with pm.test assertions:
+   1. GET {{baseUrl}}/health -> 200, json.status = "ok"
+   2. POST {{baseUrl}}/users/u1/preferences {"titles":["Sr. Backend Eng"],"city":"athens","include_remote":true}
+      -> 200, titles[0] = "backend engineer", city = "Athens"
+   3. POST {{baseUrl}}/users/u1/preferences {"titles":[]} -> 400
+   4. POST {{baseUrl}}/users/u1/preferences {"titles":["Backend Engineer"],"city":"Paris"} -> 400
+   5. GET {{baseUrl}}/users/u1/matches?page=1&limit=5 -> 200, page = 1, limit = 5, items.length <= 5
+   6. GET {{baseUrl}}/users/u1/matches?limit=1000 -> 400
+   7. GET {{baseUrl}}/users/nobody/matches -> 404
+   8. POST {{baseUrl}}/users/u1/apply-runs (no body) -> 202
+   9. POST {{baseUrl}}/users/u1/apply-runs (again) -> 202, enqueued = 0   (idempotency)
+   10. GET {{baseUrl}}/nope -> 404
+   All JSON bodies need header Content-Type: application/json. Tests must pass when run many times in a row.
+
+2. npm install --save-dev newman
+   Set package.json script "test": "newman run tests/loopcv.postman_collection.json"
+
+3. Delete tests/thunder-collection_LoopCV.json and tests/run-collection.js (replaced by the above).
+
+4. Run npm test against the running API and show me the result (must be 10 requests, all assertions passing).
+
+5. Append this prompt to AI_LOG.md under the Step 8 section. Do not commit.
+```
