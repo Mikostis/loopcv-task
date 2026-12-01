@@ -21,6 +21,13 @@ const matchesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(config.MATCHES_MAX_LIMIT).default(config.MATCHES_DEFAULT_LIMIT),
 });
 
+// Body is optional: no body or no limit means "apply to all new matches".
+const applyRunBody = z
+  .object({
+    limit: z.number().int().min(1).max(1000).optional(),
+  })
+  .default({});
+
 router.post(
   '/users/:id/preferences',
   validate(userParams, 'params'),
@@ -33,6 +40,13 @@ router.get(
   validate(userParams, 'params'),
   validate(matchesQuery, 'query'),
   usersController.getMatches,
+);
+
+router.post(
+  '/users/:id/apply-runs',
+  validate(userParams, 'params'),
+  validate(applyRunBody, 'body'),
+  usersController.createApplyRun,
 );
 
 module.exports = router;

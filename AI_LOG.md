@@ -247,3 +247,41 @@ Step 5: preferences + matches endpoints. Do ONLY this step. Read CLAUDE.md, inge
 
 Do not create apply-runs, queue or worker code yet. When done, list the files and stop. Do not commit.
 ```
+
+## Step 6: Apply-runs
+
+```
+Step 6: POST /users/:id/apply-runs. Do ONLY this step. Read CLAUDE.md first.
+The API only writes rows with status 'pending'. It does NOT touch Redis/BullMQ (a dispatcher does that in the next step).
+
+1. Route: POST /users/:id/apply-runs
+   - params: same id rules as preferences
+   - body (zod, optional): { limit?: integer 1..1000 } – max number of NEW applications in this run; no limit = all new matches
+
+2. Service (src/services/applyRunsService.js):
+   - load preferences; none -> AppError 404 'Preferences not found for this user'
+   - inside db.withTransaction:
+     a) INSERT INTO apply_runs (id, user_id) VALUES ($1, $2) with id = crypto.randomUUID()
+     b) ONE query that creates all applications:
+        INSERT INTO applications (run_id, user_id, job_id)
+        SELECT $1, u.id, j.id
+        FROM users u
+        JOIN jobs j ON j.normalized_title = ANY(u.titles)
+                   AND (j.city = u.city OR (u.include_remote AND j.is_remote))
+        WHERE u.id = $2
+          AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = u.id AND a.job_id = j.id)
+        ORDER BY j.posted_at DESC, j.id
+        LIMIT $3            -- NULL means no limit
+        ON CONFLICT (user_id, job_id) DO NOTHING
+        RETURNING id
+   - response 202: { runId, enqueued: <number of inserted rows> }
+   Comment in code: NOT EXISTS picks only new jobs (so LIMIT counts new ones);
+   ON CONFLICT is the safety net if two requests run at the same time.
+
+3. Layers: add route in src/routes/users.js, handler in usersController.js,
+   src/services/applyRunsService.js, src/repositories/applicationsRepository.js (both queries take the transaction client).
+
+4. Append this prompt to AI_LOG.md under "## Step 6: Apply-runs".
+
+Do not create queue, dispatcher or worker code yet. When done, list the files and stop. Do not commit.
+```
