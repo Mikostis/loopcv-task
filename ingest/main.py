@@ -61,6 +61,8 @@ def validate(rec):
 
 def dedup(rows):
     """Keep the earliest posting; later copies only bump its duplicates_count."""
+    # Sorting first means the first record seen is the one to keep, so one dict pass is enough:
+    # O(n log n) overall instead of comparing every pair.
     rows.sort(key=lambda r: (r["posted_at"], r["id"]))
     by_url = {}
     by_key = {}

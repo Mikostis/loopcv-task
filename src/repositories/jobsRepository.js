@@ -12,6 +12,7 @@ async function countMatches({ titles, city, includeRemote }) {
   return rows[0].total;
 }
 
+// id breaks ties between jobs with the same posted_at, so pages never repeat or skip a job.
 async function findMatches({ titles, city, includeRemote, limit, offset }) {
   const { rows } = await db.query(
     `SELECT id, title_raw, normalized_title, seniority, company, city, country, is_remote, posted_at, url
