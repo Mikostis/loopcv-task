@@ -412,3 +412,51 @@ Thunder Client imports Postman 2.1.0, so switch the tests to that format.
 
 5. Append this prompt to AI_LOG.md under the Step 8 section. Do not commit.
 ```
+
+## Step 9: Code comments
+
+```
+Add a FEW comments for a live code walkthrough. Do NOT change any behavior.
+At most 10 comments in total across the whole project, 1–2 lines each, English, explaining WHY (never what).
+Only at these decision points (skip any that already have a good comment):
+- app.js: why the middleware order matters
+- validate.js: Express 5 req.query is read-only, so parsed data goes to req.valid
+- db.js: posted_at returned as string (timezone safety)
+- matches: 3 constant queries, no N+1; ORDER BY with id for stable pagination
+- apply-runs: NOT EXISTS picks only new jobs; ON CONFLICT is the safety net for concurrent requests; 202 because work is async
+- dispatcher: round robin by last_served_at with a small queue; FOR UPDATE SKIP LOCKED; queue.add after COMMIT + jobId dedup
+- worker startup: recovery of rows stuck in 'queued'
+- ingest dedup: sort first, then one pass with a dict -> O(n log n)
+No file header comments, no comments on obvious code. Run npm test after to prove nothing changed.
+Append this prompt to AI_LOG.md under "## Step 9: Code comments". List the comments you added (file + one line). Do not commit.
+```
+
+## Step 10: README
+
+```
+Step 10: README. Read CLAUDE.md, AI_LOG.md, docker-compose.yml, db/init.sql and the code first.
+Write README.md in English: clear, honest, not too long (it should look like one day of work).
+
+Sections:
+1. What it is – 2–3 lines.
+2. How to run – docker compose up --build; API on http://localhost:3000; reset with docker compose down -v.
+3. Endpoints – the 3 endpoints + /health with one curl example and a short response example each.
+4. Architecture – a small ASCII diagram: jobs.json -> ingest (Python) -> Postgres <- API (Express) ; Postgres -> dispatcher -> BullMQ/Redis -> worker.
+   Why Python for ingest (LoopCV's data processing is Python) and Node for API/worker; shared/rules.json keeps normalization identical
+   (verified: 0 differences on all 4,972 titles).
+5. Code walkthrough – a table: file -> responsibility -> key decision inside (one line each), for the main files in src/ and ingest/.
+6. Ingestion – validate -> normalize -> dedup -> batch insert. Real numbers: 5,000 records = 160 rejected (66 no title, 35 no company,
+   33 bad location, 26 bad date) + 993 duplicates merged + 3,847 unique. Dedup rules and window. Idempotent (second run inserts 0).
+7. Design decisions – Postgres as source of truth; constraints for idempotency (UNIQUE(user_id, job_id), canonical_url);
+   layers routes/controllers/services/repositories; no N+1 (matches = 3 queries, apply-run = one INSERT ... SELECT); indexes and which query uses each.
+8. Fair queueing – round robin by users.last_served_at, small queue (MAX_IN_FLIGHT), FOR UPDATE SKIP LOCKED, jobId dedup,
+   retries with exponential backoff, startup recovery of 'queued' rows. Evidence: heavy user 686 vs light user 5 ->
+   dispatch order heavy, light, heavy, light...; light finished in ~4s while heavy still had 657 pending.
+9. Tests – npm install && npm test (newman, Postman collection, 10 requests, 17 assertions, re-runnable). Also importable in Thunder Client / Postman.
+10. Trade-offs and next steps – OFFSET vs cursor pagination; outbox pattern instead of startup recovery; Idempotency-Key header;
+    radius filter (lat/lon + haversine or PostGIS); unit tests for normalize; metrics/Bull Board; weighted fairness for paid users.
+11. AI usage – short and honest: design and plan discussed with an AI assistant; code generated step by step with Claude Code;
+    I reviewed, ran and tested every step; full prompts in AI_LOG.md.
+
+Append this prompt to AI_LOG.md under "## Step 10: README". Do not commit.
+```
