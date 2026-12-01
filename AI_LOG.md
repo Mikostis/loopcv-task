@@ -86,3 +86,41 @@ CREATE INDEX idx_app_pending ON applications (user_id, id) WHERE status = 'pendi
 
 When done, list the files you created and stop. Do not commit.
 ```
+
+## Step 2: Docker
+
+```
+Now do Step 2: Docker setup. Do ONLY this step.
+
+1. In CLAUDE.md change "Node.js 20" to "Node.js 22".
+
+2. Dockerfile (root) for api and worker: node:22-alpine, WORKDIR /app,
+   copy package*.json, npm ci --omit=dev, then copy src/ and shared/.
+   No CMD (docker compose sets the command per service).
+
+3. .dockerignore: node_modules, .git, data/rejected.jsonl
+
+4. ingest/requirements.txt: psycopg[binary]==3.2.*
+   ingest/Dockerfile: python:3.12-slim, WORKDIR /app, pip install --no-cache-dir -r requirements.txt,
+   copy ingest/*.py, shared/ and data/ (build context is the project root).
+   CMD ["python", "main.py"]
+
+5. docker-compose.yml with 5 services:
+   - postgres: postgres:16-alpine, POSTGRES_USER/PASSWORD/DB = loopcv,
+     mount ./db/init.sql to /docker-entrypoint-initdb.d/init.sql, named volume pgdata,
+     healthcheck pg_isready -U loopcv.
+   - redis: redis:7-alpine, healthcheck redis-cli ping.
+   - ingest: build context ".", dockerfile ingest/Dockerfile, env DATABASE_URL,
+     depends_on postgres service_healthy, restart "no".
+   - api: build ".", command node src/server.js, ports 3000:3000, env DATABASE_URL and REDIS_URL,
+     depends_on: postgres service_healthy, redis service_healthy, ingest service_completed_successfully.
+   - worker: build ".", command node src/worker.js, same env and depends_on as api.
+   DATABASE_URL=postgres://loopcv:loopcv@postgres:5432/loopcv
+   REDIS_URL=redis://redis:6379
+
+6. Append to AI_LOG.md a section "## Step 2: Docker" with this prompt in a code block.
+
+Do NOT create main.py, server.js or worker.js yet (later steps).
+The shared/ folder is empty: if a COPY of an empty folder would fail, add shared/.gitkeep.
+When done, list the files you changed and stop. Do not commit.
+```

@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: loopcv
+      POSTGRES_PASSWORD: loopcv
+      POSTGRES_DB: loopcv
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loopcv"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ingest:
+    build:
+      context: .
+      dockerfile: ingest/Dockerfile
+    environment:
+      DATABASE_URL: postgres://loopcv:loopcv@postgres:5432/loopcv
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # One-shot job: api and worker wait for it to finish successfully.
+    restart: "no"
+
+  api:
+    build: .
+    command: node src/server.js
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://loopcv:loopcv@postgres:5432/loopcv
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ingest:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: node src/worker.js
+    environment:
+      DATABASE_URL: postgres://loopcv:loopcv@postgres:5432/loopcv
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ingest:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

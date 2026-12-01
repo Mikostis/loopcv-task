@@ -1,5 +1,5 @@
 # LoopCV take-home – rules for the agent
-Stack: Python 3.12 ingestion (psycopg 3), Node.js 20 API + worker (express, pg, bullmq, ioredis, zod, pino, pino-http), PostgreSQL 16, Redis 7, docker compose.
+Stack: Python 3.12 ingestion (psycopg 3), Node.js 22 API + worker (express, pg, bullmq, ioredis, zod, pino, pino-http), PostgreSQL 16, Redis 7, docker compose.
 - Work one step at a time. Never create files for future steps.
 - Keep code simple and readable, as if written in one day by one developer. Short comments that explain WHY, not what.
 - Node uses CommonJS (require/module.exports). No TypeScript, no ORM.
