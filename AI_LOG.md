@@ -167,3 +167,42 @@ First inspect data/jobs.json briefly (title noise, location formats, dates, url 
 
 Keep it simple: standard library + psycopg only. When done, list the files and stop. Do not commit.
 ```
+
+## Step 4: API structure
+
+```
+Step 4: API structure (no business endpoints yet). Do ONLY this step. Read CLAUDE.md first.
+
+1. src/config.js – all constants from env with defaults:
+   PORT 3000, DATABASE_URL, REDIS_URL, MATCHES_DEFAULT_LIMIT 20, MATCHES_MAX_LIMIT 100,
+   WORKER_CONCURRENCY 5, MAX_IN_FLIGHT 5, APPLY_MIN_MS 200, APPLY_MAX_MS 800, APPLY_FAIL_RATE 0.1,
+   APPLY_ATTEMPTS 3, DISPATCH_INTERVAL_MS 500.
+
+2. src/logger.js – one pino instance.
+
+3. src/db.js – pg Pool from DATABASE_URL. Export query(text, params) and
+   withTransaction(fn): BEGIN, run fn(client), COMMIT, ROLLBACK on error, always release the client.
+
+4. src/errors/AppError.js – class AppError extends Error with status and optional details.
+
+5. Middleware in src/middleware/:
+   - requestId.js: use incoming x-request-id header or crypto.randomUUID(); set req.id and the response header.
+   - validate.js: validate(schema, source) with zod, source = 'body' | 'query' | 'params'.
+     On failure throw AppError(400, 'Validation failed', issues).
+     IMPORTANT: Express 5 req.query is read-only, so store parsed data in req.valid[source].
+   - notFound.js: AppError(404, 'Route not found').
+   - errorHandler.js: AppError -> its status; errors that already have err.status (e.g. invalid JSON from express.json) keep it;
+     anything else -> 500 with a generic message. Log 5xx with req.log.error, 4xx with req.log.warn.
+     Response shape: { error: { message, details?, requestId } }. Never send stack traces to the client.
+
+6. src/routes/index.js – a router with GET /health that runs SELECT 1 and returns { status: 'ok' }.
+
+7. src/app.js – order: requestId -> pino-http (logger, genReqId uses req.id) -> express.json({ limit: '100kb' })
+   -> routes -> notFound -> errorHandler. Export the app (no listen here).
+
+8. src/server.js – start the app on config.PORT. On SIGTERM/SIGINT: stop accepting requests, close the pg pool, exit.
+
+9. Append this prompt to AI_LOG.md under "## Step 4: API structure".
+
+Do not create preferences/matches/apply-runs code or worker.js yet. When done, list the files and stop. Do not commit.
+```
