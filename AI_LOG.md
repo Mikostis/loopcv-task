@@ -206,3 +206,44 @@ Step 4: API structure (no business endpoints yet). Do ONLY this step. Read CLAUD
 
 Do not create preferences/matches/apply-runs code or worker.js yet. When done, list the files and stop. Do not commit.
 ```
+
+## Step 5: Preferences and matches
+
+```
+Step 5: preferences + matches endpoints. Do ONLY this step. Read CLAUDE.md, ingest/normalize.py and shared/rules.json first.
+
+1. src/normalize.js – port normalize_title from ingest/normalize.py using the SAME shared/rules.json
+   (path.join(__dirname, '..', 'shared', 'rules.json')). Same steps, same order, same result.
+   Also export normalizeCity(name): case-insensitive lookup in rules.json cities, returns the stored form (e.g. "athens" -> "Athens") or null.
+   Quick check: "Sr. Backend Eng (m/f/d) - Remote" must give "backend engineer" in both languages.
+
+2. POST /users/:id/preferences
+   - params: id = 1–64 chars, letters/digits/_/-
+   - body (zod): titles: array of 1–10 non-empty strings; city: string, optional or null; include_remote: boolean, default true
+   - service: normalize each title, remove duplicates; city -> normalizeCity, unknown city -> AppError 400 'Unknown city'
+   - repository: upsert in ONE query:
+     INSERT INTO users (id, titles, city, include_remote) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (id) DO UPDATE SET titles = EXCLUDED.titles, city = EXCLUDED.city,
+       include_remote = EXCLUDED.include_remote, updated_at = now()
+     RETURNING id, titles, city, include_remote, updated_at
+   - response 200 with the stored preferences (so the client sees the normalized titles).
+
+3. GET /users/:id/matches?page=1&limit=20
+   - query (zod, coerce numbers): page >= 1 default 1; limit 1..config.MATCHES_MAX_LIMIT default config.MATCHES_DEFAULT_LIMIT
+   - service: load preferences; if none -> AppError 404 'Preferences not found for this user'
+   - then run TWO queries in parallel (Promise.all), both in jobsRepository:
+     count:  SELECT count(*)::int AS total FROM jobs
+             WHERE normalized_title = ANY($1) AND (city = $2 OR ($3 AND is_remote))
+     page:   SELECT id, title_raw, normalized_title, seniority, company, city, country, is_remote, posted_at, url
+             FROM jobs WHERE <same filter> ORDER BY posted_at DESC, id LIMIT $4 OFFSET $5
+   - response: { page, limit, total, totalPages, items }
+
+4. Layers: src/routes/users.js (routes + zod schemas), src/controllers/usersController.js,
+   src/services/preferencesService.js, src/services/matchesService.js,
+   src/repositories/usersRepository.js, src/repositories/jobsRepository.js. Mount the router in src/routes/index.js.
+   Use validate() and req.valid from step 4. No SQL outside repositories.
+
+5. Append this prompt to AI_LOG.md under "## Step 5: Preferences and matches".
+
+Do not create apply-runs, queue or worker code yet. When done, list the files and stop. Do not commit.
+```
