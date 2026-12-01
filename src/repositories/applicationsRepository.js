@@ -1,4 +1,7 @@
-// Both functions take the transaction client so the run and its applications commit together.
+const db = require('../db');
+
+// createRun and createPendingApplications take the transaction client so the run
+// and its applications commit together.
 
 async function createRun(client, { id, userId }) {
   await client.query('INSERT INTO apply_runs (id, user_id) VALUES ($1, $2)', [id, userId]);
@@ -25,4 +28,30 @@ async function createPendingApplications(client, { runId, userId, limit }) {
   return rows.length;
 }
 
-module.exports = { createRun, createPendingApplications };
+// Worker queries: each one is a single statement, so no transaction is needed.
+
+async function findById(id) {
+  const { rows } = await db.query('SELECT id, user_id, status FROM applications WHERE id = $1', [id]);
+  return rows[0] || null;
+}
+
+async function markSucceeded(id, attempts) {
+  await db.query(
+    `UPDATE applications SET status = 'succeeded', attempts = $2, last_error = NULL, updated_at = now()
+     WHERE id = $1`,
+    [id, attempts],
+  );
+}
+
+// Status stays 'queued' while BullMQ still retries; only the last attempt marks it 'failed'.
+async function markAttemptFailed(id, { attempts, lastError, isLastAttempt }) {
+  await db.query(
+    `UPDATE applications
+     SET attempts = $2, last_error = $3, updated_at = now(),
+         status = CASE WHEN $4 THEN 'failed' ELSE status END
+     WHERE id = $1`,
+    [id, attempts, lastError, isLastAttempt],
+  );
+}
+
+module.exports = { createRun, createPendingApplications, findById, markSucceeded, markAttemptFailed };

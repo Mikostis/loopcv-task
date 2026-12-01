@@ -285,3 +285,55 @@ The API only writes rows with status 'pending'. It does NOT touch Redis/BullMQ (
 
 Do not create queue, dispatcher or worker code yet. When done, list the files and stop. Do not commit.
 ```
+
+## Step 7: Fair queueing
+
+```
+Step 7: fair queueing – dispatcher + BullMQ worker. Do ONLY this step. Read CLAUDE.md first.
+
+Idea: the DB is the source of truth. The API writes 'pending' rows. A dispatcher moves them to BullMQ
+in round-robin order between users, keeping at most config.MAX_IN_FLIGHT jobs in the queue.
+So a user with 500 pending never blocks a user with 5.
+
+1. src/queue.js – ioredis connection from REDIS_URL (maxRetriesPerRequest: null, required by BullMQ)
+   and one BullMQ Queue named 'applications'. Export both.
+
+2. src/repositories/dispatchRepository.js (all SQL here, functions take a transaction client):
+   - pickNextUser: the user who waited longest and has pending work:
+     SELECT u.id FROM users u
+     WHERE EXISTS (SELECT 1 FROM applications a WHERE a.user_id = u.id AND a.status = 'pending')
+     ORDER BY u.last_served_at NULLS FIRST, u.id
+     LIMIT 1 FOR UPDATE SKIP LOCKED
+   - pickOldestPending(userId): SELECT id FROM applications WHERE user_id = $1 AND status = 'pending'
+     ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED   (uses the partial index)
+   - markQueued(id), touchUser(userId): last_served_at = now()
+   - resetQueuedToPending(): used once on startup (recovery, see 4)
+
+3. src/dispatcher.js – a loop (async, setTimeout every config.DISPATCH_INTERVAL_MS, no overlapping ticks):
+   - inFlight = waiting + active + delayed counts from the BullMQ queue
+   - for each free slot (MAX_IN_FLIGHT - inFlight): in ONE transaction pick user -> pick his oldest pending
+     -> markQueued -> touchUser -> COMMIT; then queue.add('apply', { applicationId },
+     { jobId: 'app-' + id, attempts: config.APPLY_ATTEMPTS, backoff: { type: 'exponential', delay: 1000 },
+       removeOnComplete: true, removeOnFail: 1000 })
+   - stop when nothing is pending. Log each dispatch: applicationId, userId.
+   Comment: queue.add happens AFTER commit; jobId 'app-<id>' makes a second add of the same application a no-op.
+
+4. src/worker.js – entry point (node src/worker.js):
+   - on startup: resetQueuedToPending() – recovers rows stuck in 'queued' if we crashed between COMMIT and queue.add
+     (safe because of the jobId dedup). Add a comment explaining this.
+   - start the dispatcher loop
+   - BullMQ Worker on 'applications' with concurrency config.WORKER_CONCURRENCY. Processor:
+     load the application; if already 'succeeded' -> skip (idempotent).
+     Simulate the apply: wait random APPLY_MIN_MS..APPLY_MAX_MS, fail with probability APPLY_FAIL_RATE
+     (throw Error('Simulated apply failure')).
+     On success: status 'succeeded', attempts = job.attemptsMade + 1.
+     On error: save attempts and last_error; if this was the last attempt, status 'failed'; rethrow so BullMQ retries.
+     Log result with applicationId, userId, attempt, durationMs.
+   - graceful shutdown on SIGTERM/SIGINT: stop the dispatcher loop, await worker.close() (lets active jobs finish),
+     close queue, redis and the pg pool.
+   SQL for the worker goes in applicationsRepository.js.
+
+5. Append this prompt to AI_LOG.md under "## Step 7: Fair queueing".
+
+When done, list the files and stop. Do not commit.
+```
